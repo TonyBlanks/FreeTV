@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
@@ -36,67 +37,135 @@ fun flag(country: String): String {
 
 class HomeActivity : Activity() {
     private val rows = mutableMapOf<String, LinearLayout>()
+    private val sections = mutableMapOf<String, View>()
     private val items = mutableMapOf<String, MutableList<Channel>>()
+    private val loaders = mutableMapOf<String, TextView>()
     private val checks = Executors.newFixedThreadPool(16)
     private val images = Executors.newFixedThreadPool(3)
-    private val categories = listOf("Movies", "Sports", "News", "Kids", "Music", "Documentary",
-        "Entertainment", "Comedy", "Animation", "Family", "Cooking", "Lifestyle", "Culture", "Education", "Business", "Classic", "Outdoor")
+    private val categories = listOf("Movies", "Sports", "News", "Kids", "Music", "Documentary", "Entertainment",
+        "Comedy", "Animation", "Family", "Cooking", "Lifestyle", "Culture", "Education", "Business", "Classic", "Outdoor")
+    private val icons = listOf("🎬", "⚽", "📰", "🧸", "🎵", "🌍", "✨", "😂", "🐼", "👪", "🍲", "🌿", "🎭", "🎓", "💼", "📼", "🏕")
     private val prefs by lazy { getSharedPreferences("favs", MODE_PRIVATE) }
+    private val palette = listOf("#FF4081" to "#4A148C", "#00B0FF" to "#1A237E", "#FF9100" to "#B71C1C",
+        "#00C853" to "#004D40", "#AA00FF" to "#1A0B5E", "#FF5252" to "#880E4F")
     private lateinit var first: View
+    private lateinit var hero: LinearLayout
+    private lateinit var heroName: TextView
+    private lateinit var heroInfo: TextView
+    private lateinit var heroLogo: ImageView
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun box(color: String) = GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius = dp(12).toFloat() }
-    private fun label(t: String, size: Float) = TextView(this).apply { text = t; textSize = size; setTextColor(Color.WHITE) }
-    private fun focusable(v: View) = v.apply {
-        isFocusable = true; isClickable = true; background = box("#172A3A")
-        setOnFocusChangeListener { _, on ->
-            background = box(if (on) "#3D6B8C" else "#172A3A")
-            animate().scaleX(if (on) 1.1f else 1f).scaleY(if (on) 1.1f else 1f).setDuration(150).start()
+    private fun label(t: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply { text = t; textSize = size; setTextColor(color) }
+    private fun shade(colors: Pair<String, String>, radius: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        intArrayOf(Color.parseColor(colors.first), Color.parseColor(colors.second))).apply { cornerRadius = dp(radius).toFloat() }
+    private fun colors(key: String) = palette[Math.floorMod(key.hashCode(), palette.size)]
+
+    private fun focusable(v: View, rest: GradientDrawable, lit: GradientDrawable, onFocus: () -> Unit = {}) = v.apply {
+        isFocusable = true; isClickable = true; background = rest
+        lit.setStroke(dp(3), Color.WHITE)
+        setOnFocusChangeListener { _, has ->
+            background = if (has) lit else rest
+            elevation = if (has) dp(18).toFloat() else 0f
+            animate().scaleX(if (has) 1.1f else 1f).scaleY(if (has) 1.1f else 1f).setDuration(180).start()
+            if (has) onFocus()
         }
+    }
+
+    private fun feature(name: String, info: String, key: String, logo: ImageView?) {
+        hero.background = shade(colors(key).first to "#00000000", 24)
+        hero.alpha = 0.4f
+        hero.animate().alpha(1f).setDuration(350).start()
+        heroName.text = name
+        heroInfo.text = info
+        heroLogo.setImageDrawable(logo?.drawable?.constantState?.newDrawable())
     }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; clipChildren = false
+            setPadding(dp(16), dp(28), dp(16), dp(20)); setBackgroundColor(Color.parseColor("#66000000"))
+            addView(label("BaaBa", 28f, Color.parseColor("#FFD54F")).apply { typeface = Typeface.DEFAULT_BOLD })
+            addView(label("T V", 14f, Color.parseColor("#FF4081")).apply { setPadding(0, 0, 0, dp(18)) })
+        }
+        fun menu(name: String, action: () -> Unit): View {
+            val item = label(name, 16f).apply { setPadding(dp(14), dp(11), dp(14), dp(11)) }
+            focusable(item, shade("#00000000" to "#00000000", 30), shade("#FF4081" to "#7C4DFF", 30))
+            item.setOnClickListener { action() }
+            rail.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            return item
+        }
+        first = menu("▶  Resume") { resumeLast() }
+        menu("📺  Live TV") { startActivity(Intent(this, MainActivity::class.java)) }
+        menu("🎲  Surprise me") {
+            val all = items.values.flatten()
+            if (all.isEmpty()) resumeLast() else play(all.shuffled(), 0)
+        }
+        menu("⚽  Matchday") { pinned("Sports") }
+        menu("📰  News") { pinned("News") }
+        menu("⚙  Settings") { openSettings() }
+        rail.addView(TextClock(this).apply { textSize = 20f; setTextColor(Color.LTGRAY); setPadding(dp(14), dp(20), 0, 0) })
+
+        heroName = label("", 38f).apply { typeface = Typeface.DEFAULT_BOLD; isSingleLine = true }
+        heroInfo = label("", 16f, Color.parseColor("#E0E0E0"))
+        heroLogo = ImageView(this)
+        hero = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(28), dp(16), dp(28), dp(16))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; addView(heroName); addView(heroInfo)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(heroLogo, LinearLayout.LayoutParams(dp(200), dp(110)))
+        }
         val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(40), dp(24), dp(40), dp(40)); clipChildren = false
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(24), dp(60)); clipChildren = false
         }
-        page.addView(LinearLayout(this).apply {
-            addView(label("BaaBa TV", 32f).apply { setTextColor(Color.parseColor("#FCD116")) }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(TextClock(context).apply { textSize = 22f; setTextColor(Color.WHITE) })
-        })
-        val buttons = LinearLayout(this).apply { setPadding(dp(8), dp(12), 0, dp(8)); clipChildren = false }
-        fun button(name: String, action: () -> Unit) = focusable(label(name, 18f)).also {
-            it.setPadding(dp(22), dp(10), dp(22), dp(10))
-            it.setOnClickListener { action() }
-            buttons.addView(it, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(16) })
-        }
-        first = button("▶ Resume") { resumeLast() }
-        button("⚽ Matchday") { pinned("Sports") }
-        button("📰 News") { pinned("News") }
-        button("☰ All channels") { startActivity(Intent(this, MainActivity::class.java)) }
-        button("⚙ Settings") { openSettings() }
-        page.addView(HorizontalScrollView(this).apply { clipChildren = false; addView(buttons) })
         (listOf("Continue watching", "Favourites", "Most watched") + categories).forEach { name ->
-            val row = LinearLayout(this).apply { setPadding(dp(8), dp(8), dp(8), dp(8)); clipChildren = false }
-            rows[name] = row
-            val title = label(name, 19f).apply { setPadding(dp(8), dp(14), 0, 0) }
-            page.addView(title)
-            if (name in categories && !on(this, "rows")) {
-                val more = focusable(label("Load $name", 15f).apply { setPadding(dp(18), dp(8), dp(18), dp(8)) })
-                more.setOnClickListener { more.visibility = View.GONE; load(name) }
-                page.addView(more, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8); topMargin = dp(6) })
+            val row = LinearLayout(this).apply { setPadding(dp(14), dp(12), dp(14), dp(12)); clipChildren = false }
+            val icon = categories.indexOf(name).let { if (it < 0) "★" else icons[it] }
+            val section = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; clipChildren = false
+                addView(label("$icon  $name", 20f, Color.parseColor("#FFD54F")).apply { setPadding(dp(14), dp(10), 0, 0) })
+                addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; addView(row) })
             }
-            page.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; addView(row) })
+            rows[name] = row
+            sections[name] = section
+            page.addView(section)
+            section.alpha = 0f; section.translationY = dp(40).toFloat()
+            section.animate().alpha(1f).translationY(0f).setStartDelay(minOf(rows.size, 8) * 90L).setDuration(400).start()
+            if (name in categories && !on(this, "rows")) {
+                val loader = label("$icon\nLoad $name", 16f).apply { gravity = Gravity.CENTER }
+                focusable(loader, shade(colors(name), 20), shade(colors(name), 20)) {
+                    feature(name, "Press OK to find live $name channels", name, null)
+                }
+                loader.setOnClickListener {
+                    loader.text = "Searching…"; loader.isClickable = false; load(name)
+                    loader.postDelayed({ if (name in loaders) { loader.text = "Nothing yet. Try again"; loader.isClickable = true } }, 30000)
+                }
+                loaders[name] = loader
+                row.addView(loader, LinearLayout.LayoutParams(dp(180), dp(110)))
+            }
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(hero, LinearLayout.LayoutParams(-1, dp(170)).apply { setMargins(dp(20), dp(20), dp(24), dp(6)) })
+            addView(ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(page) }, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         val screen = FrameLayout(this).apply {
-            background = box("#08131C")
-            addView(ScrollView(context).apply { addView(page) })
+            background = shade("#1A0B3B" to "#05060A", 0)
+            addView(LinearLayout(context).apply {
+                clipChildren = false
+                addView(rail, LinearLayout.LayoutParams(dp(180), -1))
+                addView(content, LinearLayout.LayoutParams(0, -1, 1f))
+            })
         }
         setContentView(screen)
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        feature(if (hour < 12) "Good morning" else if (hour < 17) "Good afternoon" else "Good evening",
+            "What would you like to watch?", "welcome", null)
         if (state == null) {
-            val splash = label("BaaBa TV", 60f).apply { gravity = Gravity.CENTER; setBackgroundColor(Color.parseColor("#0B1D2A")) }
+            val splash = label("BaaBa TV", 64f).apply { gravity = Gravity.CENTER; background = shade("#4A148C" to "#05060A", 0) }
             screen.addView(splash)
-            splash.animate().alpha(0f).setStartDelay(900).setDuration(500).withEndAction { screen.removeView(splash) }.start()
+            splash.animate().alpha(0f).setStartDelay(900).setDuration(600).withEndAction { screen.removeView(splash) }.start()
             if (on(this, "autostart")) resumeLast()
         }
         if (on(this, "rows")) categories.forEach { load(it) }
@@ -117,6 +186,16 @@ class HomeActivity : Activity() {
             }
             .setNegativeButton("Done", null)
             .show()
+    }
+
+    private var backAt = 0L
+
+    override fun onBackPressed() {
+        if (System.currentTimeMillis() - backAt < 2500) super.onBackPressed()
+        else {
+            backAt = System.currentTimeMillis()
+            Toast.makeText(this, "Press Back again to exit", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onResume() {
@@ -151,17 +230,25 @@ class HomeActivity : Activity() {
         rows.getValue(name).removeAllViews()
         items[name] = mutableListOf()
         list.filter { it.url !in Store.dead }.forEach { add(name, it) }
+        sections.getValue(name).visibility = if (items.getValue(name).isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun add(name: String, c: Channel) {
         val list = items.getOrPut(name) { mutableListOf() }
         list.add(c)
         val logo = ImageView(this)
-        val card = focusable(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(8))
-            addView(logo, LinearLayout.LayoutParams(-1, 0, 1f))
+        val initials = label(c.name.take(2).uppercase(), 26f, Color.parseColor("#B39DDB")).apply {
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8))
+            addView(label("● LIVE", 10f, Color.parseColor("#FF5252")))
+            addView(FrameLayout(context).apply { addView(initials, -1, -1); addView(logo, -1, -1) }, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(label("${flag(c.country)} ${c.name}", 14f).apply { isSingleLine = true; gravity = Gravity.CENTER })
-        })
+        }
+        focusable(card, shade("#2A2150" to "#14122B", 20), shade(colors(c.name), 20)) {
+            feature(c.name, "${flag(c.country)}  $name  •  OK to watch  •  Hold OK to save", c.name, logo)
+        }
         card.setOnClickListener { play(list.toList(), list.indexOf(c)) }
         card.setOnLongClickListener {
             val key = if (name == "Sports" || name == "News") "pin_$name" else null
@@ -175,12 +262,18 @@ class HomeActivity : Activity() {
             Toast.makeText(this, if (key != null) "Button set to ${c.name}" else "Favourites updated", Toast.LENGTH_SHORT).show()
             true
         }
-        rows.getValue(name).addView(card, LinearLayout.LayoutParams(dp(180), dp(115)).apply { rightMargin = dp(18) })
+        val row = rows.getValue(name)
+        row.addView(card, LinearLayout.LayoutParams(dp(180), dp(110)).apply { rightMargin = dp(18) })
+        loaders.remove(name)?.let {
+            val focused = it.hasFocus()
+            row.removeView(it)
+            if (focused) card.requestFocus()
+        }
         if (c.logo.isNotEmpty()) images.execute {
             runCatching {
                 val link = URL(c.logo).openConnection().apply { connectTimeout = 4000; readTimeout = 4000 }
                 BitmapFactory.decodeStream(link.getInputStream(), null, BitmapFactory.Options().apply { inSampleSize = 2 })
-            }.getOrNull()?.let { runOnUiThread { logo.setImageBitmap(it) } }
+            }.getOrNull()?.let { runOnUiThread { logo.setImageBitmap(it); initials.visibility = View.GONE } }
         }
     }
 
