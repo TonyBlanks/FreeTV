@@ -1,0 +1,4 @@
+#EXTM3U
+# Add two lines per channel, without the # sign:
+# #EXTINF:-1 tvg-logo="LOGO_LINK",Station name
+# https://example.com/live.m3u8
