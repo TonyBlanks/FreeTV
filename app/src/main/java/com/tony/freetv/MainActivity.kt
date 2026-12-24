@@ -40,7 +40,7 @@ val TABS: Map<String, List<Pair<String, String>>> = linkedMapOf(
     "Ghana" to countries("gh"),
     "West Africa" to countries("ng ci sn tg bj bf ml ne gm gn sl lr cv gw mr"),
     "Africa" to countries("dz ao bw bi cm cf td km cg cd dj eg gq er sz et ga ke ls ly mg mw mu ma mz na rw st sc so za ss sd tz tn ug zm zw"),
-) + listOf("News", "Sports", "Movies", "Music", "Kids", "Documentary").associateWith {
+) + listOf("News", "Sports", "Movies", "Music", "Kids", "Documentary", "Entertainment", "Comedy", "Animation", "Family", "Cooking", "Lifestyle", "Culture", "Education", "Business", "Classic", "Outdoor").associateWith {
     listOf("World" to "${BASE}categories/${it.lowercase()}.m3u")
 } + mapOf("My Channels" to listOf("Mine" to MINE))
 
@@ -51,7 +51,10 @@ data class Channel(val name: String, val country: String, val url: String, val l
     }
 }
 
-object Store { var playlist = listOf<Channel>() }
+object Store {
+    var playlist = listOf<Channel>()
+    val dead = mutableSetOf<String>()
+}
 
 class MainActivity : Activity() {
     private val loaded = mutableMapOf<String, MutableList<Channel>>()
@@ -166,7 +169,7 @@ class MainActivity : Activity() {
             setPadding(dp(32), dp(20), dp(32), dp(20))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.parseColor("#0B1D2A"), Color.parseColor("#05080C")))
-            addView(label("FREE TV", 26f, gold).apply { typeface = Typeface.DEFAULT_BOLD })
+            addView(label("BaaBa TV", 26f, gold).apply { typeface = Typeface.DEFAULT_BOLD })
             addView(HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false; addView(chips)
                 setPadding(0, dp(8), 0, dp(8))
@@ -215,7 +218,7 @@ class MainActivity : Activity() {
         val top = list.selectedView?.top ?: 0
         val q = search.text.toString().trim()
         val source = if (group == "Favourites") favourites() else loaded[group].orEmpty()
-        shown = source.filter { it.name.contains(q, true) || it.country.contains(q, true) }
+        shown = source.filter { it.url !in Store.dead }.filter { it.name.contains(q, true) || it.country.contains(q, true) }
             .sortedWith(compareBy({ it.country }, { it.name }))
         val left = pending[group] ?: 0
         status.text = "${shown.size} channels" + if (left > 0) "  •  scanning $left" else ""
@@ -237,10 +240,12 @@ class MainActivity : Activity() {
             }.getOrNull()?.let { bmp -> runOnUiThread { if (current?.url == c.url) logo.setImageBitmap(bmp) } }
         }
         preview.removeCallbacks(tune)
-        preview.postDelayed(tune, 600)
+        if (!on(this, "preview")) { player?.stop(); info.text = "${c.country}  •  OK = watch" }
+        else preview.postDelayed(tune, 600)
     }
 
     private fun playPreview() {
+        if (!on(this, "preview")) return
         val c = current ?: return
         player?.run { setMediaItem(MediaItem.fromUri(c.url)); prepare(); play() }
     }
@@ -255,6 +260,7 @@ class MainActivity : Activity() {
         super.onResume()
         player = ExoPlayer.Builder(this).build().also {
             preview.player = it
+            limit(this, it)
             it.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) { info.text = "This channel is not working now" }
             })
