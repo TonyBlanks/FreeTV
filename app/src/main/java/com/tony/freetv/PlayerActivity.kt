@@ -56,6 +56,7 @@ class PlayerActivity : Activity() {
     private fun play() {
         val c = Store.playlist.getOrNull(index) ?: return finish()
         show("${c.name}  •  ${c.country}")
+        getSharedPreferences("favs", MODE_PRIVATE).edit().putString("last", c.save()).apply()
         player?.run { setMediaItem(MediaItem.fromUri(c.url)); prepare(); play() }
     }
 
